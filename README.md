@@ -21,6 +21,7 @@ Table of contents
 - [Blocknet's Blockchain Configuration Files](#blocknets-blockchain-configuration-files)
   - [Table of contents](#table-of-contents)
   - [Major update to workflow](#major-update-to-workflow)
+  - [Auditing and updating configurations](#auditing-and-updating-configurations)
   - [Configuration File Overview](#configuration-file-overview)
     - [Manifest File](#manifest-file)
     - [XBridge and Wallet Configuration Files](#xbridge-and-wallet-configuration-files)
@@ -42,6 +43,15 @@ Major update to workflow
 The coin update and addition process has been overhauled as of November 2021. Summary documentation regarding the entire workflow is available in [autobuild/workflow.md](autobuild/workflow.md).
 
 Detailed information about the coin configuration information is presented here.
+ 
+
+Auditing and updating configurations
+------------------------
+[`tools/audit-manifest/audit-manifest.py`](tools/audit-manifest/audit-manifest.py) audits this repository's own state: it probes every upstream repo in `manifest-latest.json` for moved or dead repositories, missing tags and newer releases, cross-checks the manifest against the committed `wallet-confs/`, `xbridge-confs/` and `autobuild/configs/*.base.j2`, reports P2P/RPC port collisions, and — on request — fact-checks every conf parameter against the coin's own source at the exact manifest tag. The same script drives maintenance (fee, `txindex` and port fixes, manifest version bumps) and scaffolds a new coin from a GitHub core-wallet repository.
+
+See [tools/audit-manifest/README.md](tools/audit-manifest/README.md) for the full mode table, the flags that modify files, exit codes and how to run its tests.
+
+[`tools/audit-manifest/dashboard.py`](tools/audit-manifest/dashboard.py) drives that same script for you — an interactive terminal dashboard for reading the reports and deciding what to apply, plus a one-task-one-JSON-object mode for scripts and agents; it adds no auditing of its own.
  
 
 Configuration File Overview
@@ -144,7 +154,7 @@ SecretPrefix=                   # Decoded private key, Base58 > HEX(0,2) > decim
 COIN=                           # Coin precision defined in source code COIN =;
 MinimumAmount=0                 # Minimum exchange amount, leave value set to '0';
 TxVersion=                      # The `version` value found in raw transactions;
-DustAmount=0                    # Leave value set to '0';
+DustAmount=                     # Coin's own dust threshold in base units (source-derived; see below);
 CreateTxMethod=                 # Type of transaction method: BTC, SYS, DGB, etc;
 GetNewKeySupported=true         # Leave value set to 'true';
 ImportWithNoScanSupported=true  # Leave value set to 'true';
@@ -170,7 +180,7 @@ SecretPrefix=154
 COIN=100000000
 MinimumAmount=0
 TxVersion=1
-DustAmount=0
+DustAmount=546
 CreateTxMethod=BTC
 GetNewKeySupported=true
 ImportWithNoScanSupported=true
@@ -238,7 +248,7 @@ In the following explanation, Blocknet wallet [v4.3.0](https://github.com/Blockn
         "SecretPrefix": "154",
         "COIN": "100000000",
         "MinimumAmount": "0",
-        "DustAmount": "0",
+        "DustAmount": "546",
         "CreateTxMethod": "BTC",
         "GetNewKeySupported": "true",
         "ImportWithNoScanSupported": "true",
@@ -311,8 +321,8 @@ Directive                                | Comment
 "SecretPrefix": "154",                   | The secret prefix follows the same process as the address prefix also, but with a private key instead of a public address. Follow these steps to obtain the private key and prefix: <br>1) Open the wallet's debug console; <br>2) Type `dumpprivkey <pub address>`, replacing `<pub address>` with a public address, and press *Enter*; <br>3) Copy the console output, which is the private key; <br>4) Perform the steps provided for *AddressPrefix* using this private key;
 "COIN": "100000000",                     | Coin precision determined in source code. `COIN=100000000` = `1.00000000` & `COIN=1000000` = `1.000000`
 "MinimumAmount": "0",                    | This is the minimum exchange amount. Keep this value set to `0`.
+"DustAmount": "546",                     | The coin's dust threshold, in the coin's own base units. It is the effective P2PKH threshold the daemon enforces — the value below which an output is refused as dust — derived from the coin's own source at the version it ships (`182 * dustRelayFee / 1000`, times 3 where the coin applies the legacy 3x formula, or the coin's literal limit / consensus minimum output when it uses one). A coin whose source disables dust carries `0`, which means "no dust gate" and is the only case where `0` is correct. Never hand-write this value: the audit tool derives, validates and writes it with the source citation (`--dust-write`). A conf missing the key is a configuration error and the coin is not activated.
 "TxVersion": "1",                        | The transaction version is the value of `"version"` in raw transactions. There are two ways this value can be found. <br>**Method 1**:<br>1) Check if the blockchain explorer has raw transaction JSON in the transaction detail pages. For Blocknet, this can be found in [the explorer *Raw Transaction* tab](https://chainz.cryptoid.info/block/tx.dws?274413.htm). <br>2) In the JSON, the version can be found as the second key-value pair: `"version": 1`. <br>**Method 2**<br>1) Alternatively, the transaction version number can be found using a wallet's debug console. <br>2) Open the wallet's debug console; <br>• Type `getrawtransaction <tx id>`, replacing `<tx id>` with a transaction ID(hash): *060f838a8df0e089350834c1ef541418f2f9e1bca952bdcc0f4dbe64af2188c6*; <br>3) Copy the console output, which is a HEX string that needs to be decoded; <br>4) In the console type `decoderawtransaction <hex string>`, replacing `<hex string>` with the outputted HEX string; <br>5) In the JSON output, the version can be found as the second key-value pair: `"version": 1`.
-"DustAmount": "0",                       | This specifies the dust amount threshold. Keep this value set to `0`.
 "CreateTxMethod": "BTC",                 | The transaction method refers to the type of transaction procedure that is used for the blockchain. The different types can be found by looking at the variations of `xbridgewalletconnector` files in the [Blocknet Github](https://github.com/BlocknetDX/BlockDX/tree/master/src/xbridge), such as `BTC`, `DGB`, or `SYS`. *Example:* `xbridgewalletconnectordgb.cpp`;
 "GetNewKeySupported": "true",            | Keep this value set to `true`.
 "ImportWithNoScanSupported": "true",     | Keep this value set to `true`.
@@ -361,7 +371,7 @@ ExchangeWallets=
 
 ```
 [MAIN]
-ExchangeWallets=BTC,SYS,BLOCK,DGB,QTUM,DASH,XZC,BITG,LTC,DOGE,PIVX,XSN,MONA,VIA,LBC
+ExchangeWallets=BTC,SYS,BLOCK,DGB,QTUM,DASH,FIRO,LTC,DOGE,PIVX,XSN,MONA,VIA,LBC
 ```
 
 After the heading, the contents of the individual XBridge configuration files of the blockchains listed under `ExchangeWallets` are listed. To find the proper XBridge settings for each blockchain, first find the version group in the `manifest` file for each blockchain that has the wallet version to be used listed in the `"versions"` array (if a version is not listed then it is not yet supported). Copy the contents of each file and paste it into the `xbridge.conf` file. For an example of what a complete and properly formatted `xbridge.conf` file looks like, take a look at the `example-xbridge.conf` file in this repo.

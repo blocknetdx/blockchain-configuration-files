@@ -5,3 +5,8 @@
 venv
 .aider*
 .env
+__pycache__/
+*.pyc
+*.pyo
+.cache/
+.venv/
